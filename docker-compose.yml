@@ -1,0 +1,50 @@
+# LotoMind AI — stack completa: PostgreSQL + API + worker agendado + frontend
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: lotomind
+      POSTGRES_USER: lotomind
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lotomind -d lotomind"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+
+  api:
+    build: ./backend
+    environment: &backend_env
+      DATABASE_URL: postgresql+psycopg://lotomind:${POSTGRES_PASSWORD}@db:5432/lotomind
+      JWT_SECRET: ${JWT_SECRET:?defina JWT_SECRET no .env}
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+      SCHEDULER_ENABLED: "false"      # o agendamento roda somente no worker
+      LOG_LEVEL: INFO
+    depends_on: { db: { condition: service_healthy } }
+    ports: ["8000:8000"]
+    restart: unless-stopped
+
+  worker:
+    build: ./backend
+    command: ["python", "-m", "app.worker"]
+    environment:
+      <<: *backend_env
+      SYNC_INTERVAL_MINUTES: ${SYNC_INTERVAL_MINUTES:-30}
+      IMPORT_CONCURRENCY: ${IMPORT_CONCURRENCY:-6}
+    depends_on: { db: { condition: service_healthy } }
+    healthcheck: { disable: true }
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ./frontend
+      args: { BACKEND_URL: http://api:8000 }
+    environment: { BACKEND_URL: http://api:8000 }
+    depends_on: [api]
+    ports: ["3000:3000"]
+    restart: unless-stopped
+
+volumes:
+  pgdata:
