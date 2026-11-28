@@ -1,0 +1,94 @@
+name: Sincronizar resultados oficiais
+
+# Importa/atualiza os concursos da API oficial da Caixa no banco de produção (o mesmo
+# DATABASE_URL usado pela Vercel) e revalida as estratégias quando há concursos novos.
+#
+# Requisito: secret do repositório DATABASE_URL (Settings → Secrets and variables → Actions).
+# Observação: o GitHub executa agendamentos somente a partir da branch padrão do repositório.
+#
+# Onde roda: por padrão em ubuntu-latest (servidores do GitHub, fora do Brasil). Se a CDN da Caixa
+# recusar esses IPs (HTTP 403), registre um runner self-hosted (ex.: um computador no Brasil) e crie a
+# variável de repositório SYNC_RUNNER = self-hosted — sem editar este arquivo.
+
+on:
+  schedule:
+    # Horários em UTC. Sorteios ocorrem por volta das 20h (Brasília = UTC-3); o rateio de
+    # prêmios costuma ser publicado mais tarde, por isso há execuções na madrugada e uma de manhã.
+    - cron: "47 23 * * 1-6"   # 20:47 Brasília (seg–sáb)
+    - cron: "17 1 * * 0-6"    # 22:17 Brasília
+    - cron: "17 4 * * *"      # 01:17 Brasília
+    - cron: "37 12 * * *"     # 09:37 Brasília (rateios tardios, recuperação de falhas)
+  workflow_dispatch:
+    inputs:
+      lottery:
+        description: "Modalidade"
+        type: choice
+        default: todas
+        options: [todas, lotofacil, megasena, quina, lotomania, duplasena, diadesorte, timemania, maismilionaria]
+      max:
+        description: "Limite de concursos por modalidade nesta execução (vazio = todos os pendentes)"
+        type: string
+        default: ""
+      revalidate:
+        description: "Revalidar estratégias (backtest) quando houver concursos novos"
+        type: boolean
+        default: true
+
+# Nunca duas sincronizações ao mesmo tempo; uma execução agendada não cancela a carga inicial.
+concurrency:
+  group: sync-results
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ${{ vars.SYNC_RUNNER || 'ubuntu-latest' }}
+    # A carga inicial completa (~24 mil concursos) leva de 20 a 40 min; folga para lentidão da fonte.
+    timeout-minutes: 180
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      SCHEDULER_ENABLED: "false"
+      IMPORT_CONCURRENCY: "6"
+      LOG_LEVEL: INFO
+    steps:
+      - name: Verificar configuração
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::error::Defina o secret DATABASE_URL (Settings → Secrets and variables → Actions)."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version-file: backend/.python-version
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Instalar dependências
+        run: pip install -r requirements.txt
+
+      - name: Sincronizar com a API oficial da Caixa
+        env:
+          IN_LOTTERY: ${{ inputs.lottery }}
+          IN_MAX: ${{ inputs.max }}
+          IN_REVALIDATE: ${{ github.event_name == 'schedule' || inputs.revalidate }}
+        run: |
+          args=(sync --summary "$GITHUB_STEP_SUMMARY" --fail-if-unavailable)
+          if [ -n "$IN_LOTTERY" ] && [ "$IN_LOTTERY" != "todas" ]; then args+=(--lottery "$IN_LOTTERY"); fi
+          if [ -n "$IN_MAX" ]; then
+            [[ "$IN_MAX" =~ ^[0-9]+$ ]] || { echo "::error::'max' deve ser um número inteiro."; exit 1; }
+            args+=(--max "$IN_MAX")
+          fi
+          if [ "$IN_REVALIDATE" = "true" ]; then args+=(--revalidate); fi
+          python -m app.cli "${args[@]}"
+
+      - name: Estado da base
+        if: always()
+        run: python -m app.cli status

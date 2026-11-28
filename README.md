@@ -90,9 +90,13 @@ chama `/api/...` de forma relativa, portanto usa o mesmo domínio em produção 
    Na Vercel o agendador interno fica desligado por padrão (`SCHEDULER_ENABLED`), pois funções não
    mantêm processos contínuos.
 4. Faça o deploy (push na branch conectada, ou `vercel deploy` na raiz).
-5. Importe o histórico oficial apontando para o mesmo banco, a partir da sua máquina:
-   `cd backend && DATABASE_URL=... python -m app.cli sync`. Repita periodicamente (ou automatize com
-   GitHub Actions / Vercel Cron) para incluir novos concursos.
+5. Importe e mantenha o histórico atualizado com o workflow **Sincronizar resultados oficiais**
+   (`.github/workflows/sync-results.yml`): crie o secret de repositório `DATABASE_URL` (o mesmo banco da
+   Vercel) e execute-o uma vez em *Actions → Run workflow* para a carga inicial. Depois ele roda sozinho
+   após os sorteios e revalida as estratégias quando há concursos novos. Se a CDN da Caixa recusar os IPs
+   dos servidores do GitHub (HTTP 403 no resumo da execução), registre um runner self-hosted no Brasil e
+   crie a variável de repositório `SYNC_RUNNER=self-hosted`. Alternativa manual:
+   `cd backend && DATABASE_URL=... python -m app.cli sync --revalidate`.
 
 Teste local idêntico ao roteamento da Vercel: `vercel dev` na raiz do repositório.
 
