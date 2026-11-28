@@ -70,6 +70,32 @@ docker compose exec api python -m app.cli sync --lottery megasena
 docker compose exec api python -m app.cli status
 ```
 
+### Vercel (Vercel Services — frontend e backend no mesmo domínio)
+
+O `vercel.json` da raiz declara dois serviços em um único projeto Vercel:
+
+| Serviço | Pasta | Rota pública |
+|---|---|---|
+| `web` (Next.js) | `frontend/` | `/` (todas as rotas que não são da API) |
+| `api` (FastAPI, `app.main:app`) | `backend/` | `/api/*`, `/docs`, `/openapi.json` |
+
+O backend recebe o caminho original (`/api/...`), que já é o prefixo das rotas FastAPI. O frontend
+chama `/api/...` de forma relativa, portanto usa o mesmo domínio em produção sem configurar URL.
+
+1. Importe o repositório na Vercel. **Root Directory**: raiz do repositório (vazio). Se o painel não
+   detectar automaticamente, selecione o Framework Preset **Services**.
+2. Crie um PostgreSQL (ex.: Neon pelo Marketplace da Vercel) e confirme que `DATABASE_URL` existe no
+   projeto. URLs `postgres://` e `postgresql://` são convertidas automaticamente para o driver psycopg.
+3. Defina as variáveis: `DATABASE_URL`, `JWT_SECRET`, `ADMIN_TOKEN` (opcionais: `PRICE_<SLUG>`, `LOG_LEVEL`).
+   Na Vercel o agendador interno fica desligado por padrão (`SCHEDULER_ENABLED`), pois funções não
+   mantêm processos contínuos.
+4. Faça o deploy (push na branch conectada, ou `vercel deploy` na raiz).
+5. Importe o histórico oficial apontando para o mesmo banco, a partir da sua máquina:
+   `cd backend && DATABASE_URL=... python -m app.cli sync`. Repita periodicamente (ou automatize com
+   GitHub Actions / Vercel Cron) para incluir novos concursos.
+
+Teste local idêntico ao roteamento da Vercel: `vercel dev` na raiz do repositório.
+
 ### Desenvolvimento
 
 ```bash

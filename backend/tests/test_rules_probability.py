@@ -82,3 +82,16 @@ def test_monte_carlo_agrees_with_exact():
 def test_total_combinations():
     assert get_rules("megasena").total_combinations == comb(60, 6)
     assert get_rules("maismilionaria").total_combinations == comb(50, 6) * comb(6, 2)
+
+
+def test_database_url_normalization(monkeypatch):
+    from app.core import config
+    monkeypatch.delenv("VERCEL", raising=False)
+    monkeypatch.setenv("DATABASE_URL", "postgres://u:p@h:5432/db?sslmode=require")
+    assert config._database_url() == "postgresql+psycopg://u:p@h:5432/db?sslmode=require"
+    monkeypatch.setenv("DATABASE_URL", "postgresql://u:p@h/db")
+    assert config._database_url() == "postgresql+psycopg://u:p@h/db"
+    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://u:p@h/db")
+    assert config._database_url() == "postgresql+psycopg://u:p@h/db"
+    monkeypatch.delenv("DATABASE_URL")
+    assert config._database_url().startswith("sqlite")

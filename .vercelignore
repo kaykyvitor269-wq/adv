@@ -1,0 +1,12 @@
+# Arquivos locais que não devem ser enviados em deploys via CLI
+.env
+backend/data/
+backend/.venv/
+backend/tests/
+backend/**/__pycache__/
+backend/.pytest_cache/
+*.db
+*.db-wal
+*.db-shm
+frontend/node_modules/
+frontend/.next/
